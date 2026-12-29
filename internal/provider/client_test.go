@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 type capture struct {
@@ -334,5 +335,116 @@ func TestParseBaseURL(t *testing.T) {
 		if _, err := parseBaseURL(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+func newHeaderClient(t *testing.T, header []string, body string) *Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for _, v := range header {
+			w.Header().Add("X-Backends", v)
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	u, err := parseBaseURL(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Client{BaseURL: u, HTTPClient: &http.Client{Timeout: 5 * time.Second}}
+}
+
+func TestBackendsHeader(t *testing.T) {
+	cases := []struct {
+		name   string
+		header []string
+		want   string
+	}{
+		{"absent", nil, ""},
+		{"complete", []string{"2/2"}, ""},
+		{"complete spaced", []string{" 3/3 "}, ""},
+		{"partial", []string{"1/2"}, `partial response: X-Backends "1/2"`},
+		{"none contributed", []string{"0/2"}, `partial response: X-Backends "0/2"`},
+		{"zero configured", []string{"0/0"}, `partial response: X-Backends "0/0"`},
+		{"more than configured", []string{"3/2"}, `partial response: X-Backends "3/2"`},
+		{"negative", []string{"-1/-1"}, `partial response: X-Backends "-1/-1"`},
+		{"garbage", []string{"garbage"}, `malformed X-Backends header "garbage"`},
+		{"empty", []string{""}, `malformed X-Backends header ""`},
+		{"no denominator", []string{"2/"}, `malformed X-Backends header "2/"`},
+		{"extra part", []string{"2/2/2"}, `malformed X-Backends header "2/2/2"`},
+		{"repeated", []string{"2/2", "2/2"}, `malformed X-Backends header "2/2,2/2"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			check := func(t *testing.T, err error) {
+				t.Helper()
+				if tc.want == "" {
+					if err != nil {
+						t.Fatalf("err = %v", err)
+					}
+					return
+				}
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("err = %v, want %q", err, tc.want)
+				}
+			}
+			t.Run("nodes", func(t *testing.T) {
+				nodes, err := newHeaderClient(t, tc.header, `[{"certname":"a"}]`).Nodes(context.Background(), "")
+				check(t, err)
+				if tc.want != "" && nodes != nil {
+					t.Errorf("nodes = %v, want nil on error", nodes)
+				}
+			})
+			t.Run("facts", func(t *testing.T) {
+				facts, err := newHeaderClient(t, tc.header, `[{"certname":"a","name":"os","value":1}]`).Facts(context.Background(), []string{"os"}, "")
+				check(t, err)
+				if tc.want != "" && facts != nil {
+					t.Errorf("facts = %v, want nil on error", facts)
+				}
+			})
+		})
+	}
+}
+
+func TestRedirectNotFollowed(t *testing.T) {
+	var leaked bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, leaked = r.Header["X-Authentication"]
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(target.Close)
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+r.URL.Path, http.StatusFound)
+	}))
+	t.Cleanup(redirector.Close)
+	u, err := parseBaseURL(redirector.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc, err := newHTTPClient("", 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{BaseURL: u, Token: "s3cret", HTTPClient: hc}
+	if _, err := c.Nodes(context.Background(), ""); err == nil || !strings.Contains(err.Error(), "HTTP 302") {
+		t.Fatalf("err = %v, want HTTP 302", err)
+	}
+	if leaked {
+		t.Error("redirect followed with token")
+	}
+}
+
+func TestTruncateRuneBoundary(t *testing.T) {
+	body := []byte(strings.Repeat("a", maxErrorBody-1) + "é" + "tail")
+	got := truncate(body)
+	if !utf8.ValidString(got) {
+		t.Fatalf("truncate produced invalid UTF-8: %q", got[len(got)-8:])
+	}
+	if want := strings.Repeat("a", maxErrorBody-1) + "..."; got != want {
+		t.Errorf("truncate = %q..., want cut before the multi-byte rune", got[len(got)-8:])
+	}
+	short := []byte("  héllo  ")
+	if got := truncate(short); got != "héllo" {
+		t.Errorf("truncate(short) = %q", got)
 	}
 }

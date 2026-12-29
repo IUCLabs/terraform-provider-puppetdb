@@ -105,8 +105,9 @@ func (p *puppetdbProvider) Configure(ctx context.Context, req provider.Configure
 		if err != nil || d <= 0 {
 			resp.Diagnostics.AddAttributeError(path.Root("timeout"), "Invalid timeout",
 				fmt.Sprintf("timeout must be a positive Go duration such as 30s, got %q", v))
+		} else {
+			timeout = d
 		}
-		timeout = d
 	}
 	if resp.Diagnostics.HasError() {
 		return

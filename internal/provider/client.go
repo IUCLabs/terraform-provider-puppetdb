@@ -13,14 +13,20 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
-	queryPrefix  = "/pdb/query/v4/"
-	maxErrorBody = 512
+	queryPrefix    = "/pdb/query/v4/"
+	maxErrorBody   = 512
+	backendsHeader = "X-Backends"
 )
+
+const completenessNote = "A response carrying an `X-Backends: <contributed>/<configured>` header (from pdbmux) fails the read unless every configured backend contributed; a malformed header also fails it, and a response without the header is treated as plain PuppetDB. " +
+	"An empty result can still be legitimate, e.g. from an empty or rebuilt PuppetDB, so a consumer that deletes resources when a node is absent should guard with a lifecycle postcondition such as "
 
 // Client queries the PuppetDB v4 query API with GET requests only.
 type Client struct {
@@ -79,7 +85,11 @@ func newHTTPClient(caFile string, timeout time.Duration) (*http.Client, error) {
 		}
 		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
-	return &http.Client{Timeout: timeout, Transport: transport}, nil
+	return &http.Client{
+		Timeout:       timeout,
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}, nil
 }
 
 func (c *Client) endpointURL(entity, query string) string {
@@ -114,7 +124,30 @@ func (c *Client) query(ctx context.Context, entity, query string) ([]json.RawMes
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: HTTP %d: %s", entity, resp.StatusCode, truncate(body))
 	}
+	if err := checkBackends(resp.Header); err != nil {
+		return nil, fmt.Errorf("GET %s: %w", entity, err)
+	}
 	return decodeArray(body)
+}
+
+// checkBackends rejects a pdbmux response merged from fewer backends than are
+// configured. A response without the header is plain PuppetDB and accepted.
+func checkBackends(h http.Header) error {
+	values := h.Values(backendsHeader)
+	if len(values) == 0 {
+		return nil
+	}
+	raw := strings.Join(values, ",")
+	a, b, ok := strings.Cut(strings.TrimSpace(raw), "/")
+	contributed, errA := strconv.Atoi(a)
+	configured, errB := strconv.Atoi(b)
+	if len(values) != 1 || !ok || errA != nil || errB != nil {
+		return fmt.Errorf("malformed %s header %q", backendsHeader, raw)
+	}
+	if configured <= 0 || contributed != configured {
+		return fmt.Errorf("partial response: %s %q, want all configured backends", backendsHeader, raw)
+	}
+	return nil
 }
 
 func decodeArray(body []byte) ([]json.RawMessage, error) {
@@ -136,7 +169,11 @@ func decodeArray(body []byte) ([]json.RawMessage, error) {
 func truncate(b []byte) string {
 	s := strings.TrimSpace(string(b))
 	if len(s) > maxErrorBody {
-		return s[:maxErrorBody] + "..."
+		cut := maxErrorBody
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		return s[:cut] + "..."
 	}
 	return s
 }

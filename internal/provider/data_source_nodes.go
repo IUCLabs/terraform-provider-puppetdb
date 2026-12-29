@@ -47,7 +47,7 @@ func (d *nodesDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, 
 		return schema.StringAttribute{Description: desc, Computed: true}
 	}
 	resp.Schema = schema.Schema{
-		Description: "Nodes from `/pdb/query/v4/nodes`, sorted by certname. Any non-200 response or undecodable body fails the read; an empty list means PuppetDB matched no nodes.",
+		Description: "Nodes from `/pdb/query/v4/nodes`, sorted by certname. Any non-200 response or undecodable body fails the read. " + completenessNote + "`length(self.certnames) > 0`.",
 		Attributes: map[string]schema.Attribute{
 			"query": schema.StringAttribute{
 				Description: "PuppetDB AST query as a JSON string, e.g. `jsonencode([\"=\", \"catalog_environment\", \"production\"])`. Must be a filter predicate: top-level `extract`, `from`, `group_by`, `order_by`, `limit` and `offset` are rejected. Omit to return every active node.",

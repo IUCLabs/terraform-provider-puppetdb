@@ -3,12 +3,12 @@
 page_title: "puppetdb_nodes Data Source - puppetdb"
 subcategory: ""
 description: |-
-  Nodes from /pdb/query/v4/nodes, sorted by certname. Any non-200 response or undecodable body fails the read; an empty list means PuppetDB matched no nodes.
+  Nodes from /pdb/query/v4/nodes, sorted by certname. Any non-200 response or undecodable body fails the read. A response carrying an X-Backends: <contributed>/<configured> header (from pdbmux) fails the read unless every configured backend contributed; a malformed header also fails it, and a response without the header is treated as plain PuppetDB. An empty result can still be legitimate, e.g. from an empty or rebuilt PuppetDB, so a consumer that deletes resources when a node is absent should guard with a lifecycle postcondition such as length(self.certnames) > 0.
 ---
 
 # puppetdb_nodes (Data Source)
 
-Nodes from `/pdb/query/v4/nodes`, sorted by certname. Any non-200 response or undecodable body fails the read; an empty list means PuppetDB matched no nodes.
+Nodes from `/pdb/query/v4/nodes`, sorted by certname. Any non-200 response or undecodable body fails the read. A response carrying an `X-Backends: <contributed>/<configured>` header (from pdbmux) fails the read unless every configured backend contributed; a malformed header also fails it, and a response without the header is treated as plain PuppetDB. An empty result can still be legitimate, e.g. from an empty or rebuilt PuppetDB, so a consumer that deletes resources when a node is absent should guard with a lifecycle postcondition such as `length(self.certnames) > 0`.
 
 ## Example Usage
 

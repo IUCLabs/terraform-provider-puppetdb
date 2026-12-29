@@ -36,7 +36,7 @@ func (d *factsDataSource) Metadata(_ context.Context, req datasource.MetadataReq
 
 func (d *factsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Top-level facts from `/pdb/query/v4/facts`, keyed by certname then fact name. Values are JSON-encoded; decode them with `jsondecode`. Any non-200 response or undecodable body fails the read; a node appears only with the requested facts it has, and not at all if it has none of them.",
+		Description: "Top-level facts from `/pdb/query/v4/facts`, keyed by certname then fact name. Values are JSON-encoded; decode them with `jsondecode`. Any non-200 response or undecodable body fails the read; a node appears only with the requested facts it has, and not at all if it has none of them. " + completenessNote + "`length(self.facts) > 0`.",
 		Attributes: map[string]schema.Attribute{
 			"names": schema.ListAttribute{
 				Description: "Top-level fact names to fetch, e.g. `[\"networking\", \"os\"]`.",

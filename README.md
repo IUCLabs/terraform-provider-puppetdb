@@ -51,10 +51,31 @@ as a JSON string, usually built with `jsonencode`. They must be filter
 predicates: `extract`, `from`, `group_by`, `order_by`, `limit` and `offset` at
 the top level are rejected because they change the response shape.
 
-Any non-200 response, a body that is not a JSON array, or a record missing its
-key fields fails the read. An empty result only ever means PuppetDB matched
-nothing, so a consumer that creates resources per node never sees an outage as
-an empty estate.
+Any non-200 response (redirects are not followed, so the token never leaves the
+configured host), a body that is not a JSON array, or a record missing its key
+fields fails the read.
+
+When pointed at [pdbmux](https://github.com/IUCLabs/pdbmux), a merged response
+carries `X-Backends: <contributed>/<configured>`, and pdbmux serves a partial
+merge as `200` when some backends fail. The provider fails the read unless the
+header is well-formed and `contributed == configured > 0`. A response without
+the header is treated as plain PuppetDB and accepted.
+
+An outage therefore never reads as a smaller estate, but an empty result is
+still possible from a PuppetDB that is legitimately empty or freshly rebuilt.
+A consumer that deletes resources when a node is absent should guard with a
+postcondition:
+
+```hcl
+data "puppetdb_nodes" "all" {
+  lifecycle {
+    postcondition {
+      condition     = length(self.certnames) > 0
+      error_message = "PuppetDB returned no nodes."
+    }
+  }
+}
+```
 
 ## Requirements
 

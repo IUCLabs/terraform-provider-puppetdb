@@ -3,12 +3,12 @@
 page_title: "puppetdb_facts Data Source - puppetdb"
 subcategory: ""
 description: |-
-  Top-level facts from /pdb/query/v4/facts, keyed by certname then fact name. Values are JSON-encoded; decode them with jsondecode. Any non-200 response or undecodable body fails the read; a node appears only with the requested facts it has, and not at all if it has none of them.
+  Top-level facts from /pdb/query/v4/facts, keyed by certname then fact name. Values are JSON-encoded; decode them with jsondecode. Any non-200 response or undecodable body fails the read; a node appears only with the requested facts it has, and not at all if it has none of them. A response carrying an X-Backends: <contributed>/<configured> header (from pdbmux) fails the read unless every configured backend contributed; a malformed header also fails it, and a response without the header is treated as plain PuppetDB. An empty result can still be legitimate, e.g. from an empty or rebuilt PuppetDB, so a consumer that deletes resources when a node is absent should guard with a lifecycle postcondition such as length(self.facts) > 0.
 ---
 
 # puppetdb_facts (Data Source)
 
-Top-level facts from `/pdb/query/v4/facts`, keyed by certname then fact name. Values are JSON-encoded; decode them with `jsondecode`. Any non-200 response or undecodable body fails the read; a node appears only with the requested facts it has, and not at all if it has none of them.
+Top-level facts from `/pdb/query/v4/facts`, keyed by certname then fact name. Values are JSON-encoded; decode them with `jsondecode`. Any non-200 response or undecodable body fails the read; a node appears only with the requested facts it has, and not at all if it has none of them. A response carrying an `X-Backends: <contributed>/<configured>` header (from pdbmux) fails the read unless every configured backend contributed; a malformed header also fails it, and a response without the header is treated as plain PuppetDB. An empty result can still be legitimate, e.g. from an empty or rebuilt PuppetDB, so a consumer that deletes resources when a node is absent should guard with a lifecycle postcondition such as `length(self.facts) > 0`.
 
 ## Example Usage
 
